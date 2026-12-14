@@ -38,13 +38,24 @@ def decode_token(token):
 
 def create_users():
     connection = sqlite3.connect(DB_FILE)
-    connection.execute("CREATE TABLE IF NOT EXISTS users (username TEXT PRIMARY KEY, password_hash TEXT)")
-    for username, password in [("arun", "arun@123"), ("priya", "priya@123")]:
-        connection.execute("INSERT OR REPLACE INTO users VALUES (?, ?)", (username, hash_password(password)))
+    connection.execute("DROP TABLE IF EXISTS users")
+    connection.execute("CREATE TABLE users (username TEXT PRIMARY KEY, password_hash TEXT, role TEXT)")
+    for username, password, role in [("arun", "arun@123", "user"), ("priya", "priya@123", "viewer")]:
+        connection.execute("INSERT INTO users VALUES (?, ?, ?)", (username, hash_password(password), role))
     connection.commit()
     users = connection.execute("SELECT username, password_hash FROM users").fetchall()
     connection.close()
     return users
+
+
+def get_user(username):
+    connection = sqlite3.connect(DB_FILE)
+    sql = "SELECT username, password_hash, role FROM users WHERE username = ?"
+    row = connection.execute(sql, (username,)).fetchone()
+    connection.close()
+    if row is None:
+        return None
+    return {"username": row[0], "password_hash": row[1], "role": row[2]}
 
 
 def main():
