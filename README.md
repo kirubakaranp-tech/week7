@@ -18,14 +18,26 @@ python auth.py
 
 It hashes and checks a password, creates a 30 minute token, prints the decoded payload and shows that an expired token and a tampered token give 401.
 
-## Tenants
+## Database (PostgreSQL with Row Level Security)
 
 ```
+psql -U postgres -f setup.sql
 python database.py
+python proof.py
 ```
 
-It creates 2 tenants with 2 users each and different documents in `users.db`. The `tenant_id` is put in the
-token, and every query for documents and chats filters by it.
+`setup.sql` creates the `week7` database, the `app_user` login, the tables, turns on RLS for `documents`
+and adds the policy. `database.py` adds 2 tenants with 2 users each and different documents.
+`proof.py` runs a query with no tenant filter for both tenants and saves the result in `proof_results.txt`.
+The app connects as `app_user` (not the `postgres` superuser, because a superuser skips RLS).
+Change the login with `DATABASE_URL` in `.env` if needed.
+
+Why RLS is a second line of defence:
+
+1. The app already filters every query by `tenant_id`, but one forgotten `WHERE` would leak data.
+2. RLS makes PostgreSQL itself hide other tenants' rows, using `app.tenant_id` set with `SET LOCAL` from the JWT.
+3. So a bug in the code, a new endpoint or a hand-written query still only sees the rows of one tenant.
+4. If no tenant is set, the query fails instead of returning everything, so mistakes fail closed.
 
 | User | Password | Role | Tenant |
 |---|---|---|---|

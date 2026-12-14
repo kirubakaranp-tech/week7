@@ -57,3 +57,12 @@ def test_chats_are_split_by_tenant():
 def test_changed_tenant_in_token_is_refused():
     fake = create_access_token({"sub": "arun", "tenant_id": 2})
     assert client.get("/documents", headers={"Authorization": f"Bearer {fake}"}).status_code == 401
+
+
+def test_rls_hides_other_tenants_even_without_a_filter():
+    with database.connect(1) as connection:
+        rows = connection.execute("SELECT tenant_id FROM documents").fetchall()
+    assert [row["tenant_id"] for row in rows] == [1, 1]
+    with database.connect(2) as connection:
+        rows = connection.execute("SELECT tenant_id FROM documents").fetchall()
+    assert [row["tenant_id"] for row in rows] == [2, 2]

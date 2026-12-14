@@ -33,32 +33,37 @@ def get_current_user(token: str = Depends(oauth2_scheme)):
     return {"username": user["username"], "role": user["role"], "tenant_id": payload["tenant_id"]}
 
 
+def get_db(user: dict = Depends(get_current_user)):
+    with database.connect(user["tenant_id"]) as connection:
+        yield connection
+
+
 @app.get("/me")
 def me(user: dict = Depends(get_current_user)):
     return {"username": user["username"], "tenant_id": user["tenant_id"]}
 
 
 @app.get("/documents")
-def documents(user: dict = Depends(get_current_user)):
-    return database.list_documents(user["tenant_id"])
+def documents(user: dict = Depends(get_current_user), db=Depends(get_db)):
+    return database.list_documents(db, user["tenant_id"])
 
 
 @app.get("/documents/{document_id}")
-def document(document_id: int, user: dict = Depends(get_current_user)):
-    found = database.get_document(user["tenant_id"], document_id)
+def document(document_id: int, user: dict = Depends(get_current_user), db=Depends(get_db)):
+    found = database.get_document(db, user["tenant_id"], document_id)
     if found is None:
         raise HTTPException(status_code=404, detail="Document not found")
     return found
 
 
 @app.post("/chat")
-def chat(request: ChatRequest, user: dict = Depends(get_current_user)):
+def chat(request: ChatRequest, user: dict = Depends(get_current_user), db=Depends(get_db)):
     if user["role"] != "user":
         raise HTTPException(status_code=403, detail="Your role cannot use the chat")
-    database.save_chat(user["tenant_id"], user["username"], request.message)
+    database.save_chat(db, user["tenant_id"], user["username"], request.message)
     return {"reply": f"Hi {user['username']}, you said: {request.message}"}
 
 
 @app.get("/chats")
-def chats(user: dict = Depends(get_current_user)):
-    return database.list_chats(user["tenant_id"])
+def chats(user: dict = Depends(get_current_user), db=Depends(get_db)):
+    return database.list_chats(db, user["tenant_id"])

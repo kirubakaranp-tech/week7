@@ -1,8 +1,13 @@
-import sqlite3
+import os
+
+import psycopg
+from dotenv import load_dotenv
+from psycopg.rows import dict_row
 
 from auth import hash_password
 
-DB_FILE = "users.db"
+load_dotenv()
+DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://app_user:app_password@localhost:5432/week7")
 TENANTS = [(1, "Tenant A"), (2, "Tenant B")]
 USERS = [
     ("arun", "arun@123", "user", 1),
@@ -18,59 +23,54 @@ DOCUMENTS = [
 ]
 
 
-def run_sql(sql, values=()):
-    connection = sqlite3.connect(DB_FILE)
-    connection.row_factory = sqlite3.Row
-    rows = [dict(row) for row in connection.execute(sql, values).fetchall()]
-    connection.commit()
-    connection.close()
-    return rows
+def connect(tenant_id=None):
+    connection = psycopg.connect(DATABASE_URL, row_factory=dict_row)
+    if tenant_id is not None:
+        connection.execute(f"SET LOCAL app.tenant_id = '{int(tenant_id)}'")
+    return connection
 
 
 def setup_database():
-    for table in ["chats", "documents", "users", "tenants"]:
-        run_sql(f"DROP TABLE IF EXISTS {table}")
-    run_sql("CREATE TABLE tenants (id INTEGER PRIMARY KEY, name TEXT)")
-    run_sql("CREATE TABLE users (username TEXT PRIMARY KEY, password_hash TEXT, role TEXT, tenant_id INTEGER)")
-    run_sql("CREATE TABLE documents (id INTEGER PRIMARY KEY, tenant_id INTEGER, title TEXT, content TEXT)")
-    run_sql("CREATE TABLE chats (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, username TEXT, message TEXT)")
-    for tenant in TENANTS:
-        run_sql("INSERT INTO tenants VALUES (?, ?)", tenant)
-    for username, password, role, tenant_id in USERS:
-        run_sql("INSERT INTO users VALUES (?, ?, ?, ?)", (username, hash_password(password), role, tenant_id))
+    with connect() as connection:
+        connection.execute("TRUNCATE chats, documents, users, tenants")
+        for tenant in TENANTS:
+            connection.execute("INSERT INTO tenants VALUES (%s, %s)", tenant)
+        for username, password, role, tenant_id in USERS:
+            values = (username, hash_password(password), role, tenant_id)
+            connection.execute("INSERT INTO users VALUES (%s, %s, %s, %s)", values)
     for document in DOCUMENTS:
-        run_sql("INSERT INTO documents VALUES (?, ?, ?, ?)", document)
+        with connect(document[1]) as connection:
+            connection.execute("INSERT INTO documents VALUES (%s, %s, %s, %s)", document)
 
 
 def get_user(username):
-    rows = run_sql("SELECT * FROM users WHERE username = ?", (username,))
-    if not rows:
-        return None
-    return rows[0]
+    with connect() as connection:
+        return connection.execute("SELECT * FROM users WHERE username = %s", (username,)).fetchone()
 
 
-def list_documents(tenant_id):
-    return run_sql("SELECT id, title, content FROM documents WHERE tenant_id = ?", (tenant_id,))
+def list_documents(connection, tenant_id):
+    sql = "SELECT id, title, content FROM documents WHERE tenant_id = %s ORDER BY id"
+    return connection.execute(sql, (tenant_id,)).fetchall()
 
 
-def get_document(tenant_id, document_id):
-    rows = run_sql("SELECT id, title, content FROM documents WHERE tenant_id = ? AND id = ?", (tenant_id, document_id))
-    if not rows:
-        return None
-    return rows[0]
+def get_document(connection, tenant_id, document_id):
+    sql = "SELECT id, title, content FROM documents WHERE tenant_id = %s AND id = %s"
+    return connection.execute(sql, (tenant_id, document_id)).fetchone()
 
 
-def save_chat(tenant_id, username, message):
-    run_sql("INSERT INTO chats (tenant_id, username, message) VALUES (?, ?, ?)", (tenant_id, username, message))
+def save_chat(connection, tenant_id, username, message):
+    sql = "INSERT INTO chats (tenant_id, username, message) VALUES (%s, %s, %s)"
+    connection.execute(sql, (tenant_id, username, message))
 
 
-def list_chats(tenant_id):
-    return run_sql("SELECT id, username, message FROM chats WHERE tenant_id = ?", (tenant_id,))
+def list_chats(connection, tenant_id):
+    return connection.execute("SELECT id, username, message FROM chats WHERE tenant_id = %s", (tenant_id,)).fetchall()
 
 
 if __name__ == "__main__":
     setup_database()
     for username, password, role, tenant_id in USERS:
         print(f"User {username} ({role}) in tenant {tenant_id}, hash {get_user(username)['password_hash'][:20]}...")
-    print("Tenant A documents:", [doc["title"] for doc in list_documents(1)])
-    print("Tenant B documents:", [doc["title"] for doc in list_documents(2)])
+    for tenant_id in [1, 2]:
+        with connect(tenant_id) as connection:
+            print(f"Tenant {tenant_id} documents:", [doc["title"] for doc in list_documents(connection, tenant_id)])

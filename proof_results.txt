@@ -1,0 +1,9 @@
+Query without a tenant filter: SELECT id, tenant_id, title FROM documents ORDER BY id
+
+SET LOCAL app.tenant_id = '1' -> 2 rows
+  1 | tenant 1 | Tenant A refund policy
+  2 | tenant 1 | Tenant A price list
+SET LOCAL app.tenant_id = '2' -> 2 rows
+  3 | tenant 2 | Tenant B holiday list
+  4 | tenant 2 | Tenant B salary sheet
+No app.tenant_id set -> error, no rows: unrecognized configuration parameter "app.tenant_id"
