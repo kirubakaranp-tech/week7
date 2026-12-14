@@ -1,3 +1,6 @@
+import asyncio
+import time
+
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pydantic import BaseModel
@@ -79,3 +82,15 @@ def chat(request: ChatRequest, user: dict = Depends(get_current_user), db=Depend
 @app.get("/chats")
 def chats(user: dict = Depends(get_current_user), db=Depends(get_connection)):
     return database.list_chats(db, user["tenant_id"])
+
+
+@app.get("/slow/sync")
+async def slow_sync():
+    time.sleep(0.2)
+    return {"mode": "sync"}
+
+
+@app.get("/slow/async")
+async def slow_async():
+    await asyncio.sleep(0.2)
+    return {"mode": "async"}

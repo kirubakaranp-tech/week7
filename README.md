@@ -56,6 +56,37 @@ python async_db.py
 and the `Document` model. It prints the pool settings and inserts 3 documents. `GET /documents` and
 `GET /documents/{id}` are `async def` and use `await session.execute(select(...))` through the `get_db` dependency.
 
+## Concurrency Benchmark
+
+Start the API, then in a second terminal:
+
+```
+python benchmark.py
+```
+
+It sends 100 requests at the same time with `httpx.AsyncClient` and `asyncio.gather` to two endpoints
+that both wait 0.2 s like a slow database:
+
+- `/slow/sync` uses `time.sleep(0.2)` inside `async def`
+- `/slow/async` uses `await asyncio.sleep(0.2)`
+
+Result on my run:
+
+```
+Sync: 100 requests in 20.1 s (5 requests/sec)
+Async: 100 requests in 0.3 s (302 requests/sec)
+```
+
+Why blocking calls inside `async def` are dangerous: FastAPI runs every `async def` endpoint on one
+event loop thread. `time.sleep`, `requests.get` or a sync database call stop that thread, so no other
+request can run until it finishes. 100 requests x 0.2 s = 20 s. With `await`, the loop runs other
+requests while one is waiting, so all 100 wait together. Use `await` versions (`asyncio.sleep`,
+`httpx.AsyncClient`, asyncpg), or write the endpoint as plain `def` so FastAPI runs it in a thread.
+
+Fix: `call_blocking()` in `benchmark.py` used `httpx.get` (blocking, same as `requests.get`) inside
+`async def`, so 10 calls ran one by one (2.1 s). `call_fixed()` uses `await client.get(...)` and
+the 10 calls run together (0.3 s).
+
 ## API
 
 ```
