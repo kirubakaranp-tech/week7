@@ -8,3 +8,5 @@ python-multipart
 pytest
 httpx
 psycopg[binary]
+sqlalchemy[asyncio]
+asyncpg

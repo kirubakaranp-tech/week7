@@ -1,8 +1,10 @@
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pydantic import BaseModel
+from sqlalchemy import select
 
 import database
+from async_db import Document, SessionLocal, set_tenant
 from auth import create_access_token, decode_token, verify_password
 
 app = FastAPI(title="Week 7 Auth API")
@@ -33,7 +35,7 @@ def get_current_user(token: str = Depends(oauth2_scheme)):
     return {"username": user["username"], "role": user["role"], "tenant_id": payload["tenant_id"]}
 
 
-def get_db(user: dict = Depends(get_current_user)):
+def get_connection(user: dict = Depends(get_current_user)):
     with database.connect(user["tenant_id"]) as connection:
         yield connection
 
@@ -43,21 +45,31 @@ def me(user: dict = Depends(get_current_user)):
     return {"username": user["username"], "tenant_id": user["tenant_id"]}
 
 
+async def get_db(user: dict = Depends(get_current_user)):
+    async with SessionLocal() as session:
+        async with session.begin():
+            await set_tenant(session, user["tenant_id"])
+            yield session
+
+
 @app.get("/documents")
-def documents(user: dict = Depends(get_current_user), db=Depends(get_db)):
-    return database.list_documents(db, user["tenant_id"])
+async def documents(user: dict = Depends(get_current_user), session=Depends(get_db)):
+    query = select(Document).where(Document.tenant_id == user["tenant_id"]).order_by(Document.id)
+    result = await session.execute(query)
+    return [{"id": doc.id, "title": doc.title, "content": doc.content} for doc in result.scalars()]
 
 
 @app.get("/documents/{document_id}")
-def document(document_id: int, user: dict = Depends(get_current_user), db=Depends(get_db)):
-    found = database.get_document(db, user["tenant_id"], document_id)
+async def document(document_id: int, user: dict = Depends(get_current_user), session=Depends(get_db)):
+    query = select(Document).where(Document.tenant_id == user["tenant_id"], Document.id == document_id)
+    found = (await session.execute(query)).scalar_one_or_none()
     if found is None:
         raise HTTPException(status_code=404, detail="Document not found")
-    return found
+    return {"id": found.id, "title": found.title, "content": found.content}
 
 
 @app.post("/chat")
-def chat(request: ChatRequest, user: dict = Depends(get_current_user), db=Depends(get_db)):
+def chat(request: ChatRequest, user: dict = Depends(get_current_user), db=Depends(get_connection)):
     if user["role"] != "user":
         raise HTTPException(status_code=403, detail="Your role cannot use the chat")
     database.save_chat(db, user["tenant_id"], user["username"], request.message)
@@ -65,5 +77,5 @@ def chat(request: ChatRequest, user: dict = Depends(get_current_user), db=Depend
 
 
 @app.get("/chats")
-def chats(user: dict = Depends(get_current_user), db=Depends(get_db)):
+def chats(user: dict = Depends(get_current_user), db=Depends(get_connection)):
     return database.list_chats(db, user["tenant_id"])

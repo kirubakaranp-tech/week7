@@ -48,16 +48,6 @@ def get_user(username):
         return connection.execute("SELECT * FROM users WHERE username = %s", (username,)).fetchone()
 
 
-def list_documents(connection, tenant_id):
-    sql = "SELECT id, title, content FROM documents WHERE tenant_id = %s ORDER BY id"
-    return connection.execute(sql, (tenant_id,)).fetchall()
-
-
-def get_document(connection, tenant_id, document_id):
-    sql = "SELECT id, title, content FROM documents WHERE tenant_id = %s AND id = %s"
-    return connection.execute(sql, (tenant_id, document_id)).fetchone()
-
-
 def save_chat(connection, tenant_id, username, message):
     sql = "INSERT INTO chats (tenant_id, username, message) VALUES (%s, %s, %s)"
     connection.execute(sql, (tenant_id, username, message))
@@ -73,4 +63,5 @@ if __name__ == "__main__":
         print(f"User {username} ({role}) in tenant {tenant_id}, hash {get_user(username)['password_hash'][:20]}...")
     for tenant_id in [1, 2]:
         with connect(tenant_id) as connection:
-            print(f"Tenant {tenant_id} documents:", [doc["title"] for doc in list_documents(connection, tenant_id)])
+            rows = connection.execute("SELECT title FROM documents ORDER BY id").fetchall()
+        print(f"Tenant {tenant_id} documents:", [row["title"] for row in rows])

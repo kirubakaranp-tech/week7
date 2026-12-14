@@ -46,6 +46,16 @@ Why RLS is a second line of defence:
 | kavin | kavin@123 | user | B (2) |
 | meena | meena@123 | viewer | B (2) |
 
+## Async SQLAlchemy
+
+```
+python async_db.py
+```
+
+`async_db.py` makes the async engine with asyncpg (`pool_size=10`, `max_overflow=5`), the `async_sessionmaker`
+and the `Document` model. It prints the pool settings and inserts 3 documents. `GET /documents` and
+`GET /documents/{id}` are `async def` and use `await session.execute(select(...))` through the `get_db` dependency.
+
 ## API
 
 ```

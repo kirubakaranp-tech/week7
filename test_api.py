@@ -1,11 +1,21 @@
+import inspect
+
+import pytest
 from fastapi.testclient import TestClient
 
+import api
 import database
 from api import app
 from auth import create_access_token
 
 client = TestClient(app)
 database.setup_database()
+
+
+@pytest.fixture(scope="module", autouse=True)
+def keep_one_event_loop():
+    with client:
+        yield
 
 
 def login(username, password):
@@ -66,3 +76,8 @@ def test_rls_hides_other_tenants_even_without_a_filter():
     with database.connect(2) as connection:
         rows = connection.execute("SELECT tenant_id FROM documents").fetchall()
     assert [row["tenant_id"] for row in rows] == [2, 2]
+
+
+def test_documents_endpoints_are_async():
+    assert inspect.iscoroutinefunction(api.documents)
+    assert inspect.iscoroutinefunction(api.document)
