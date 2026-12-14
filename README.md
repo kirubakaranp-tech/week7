@@ -109,10 +109,10 @@ celery -A tasks beat --loglevel=info
 Logs from my run:
 
 ```
-POST /users -> 201 in 277 ms
+{"request_id": "...", "user_id": "arun", "tenant_id": 1, "method": "POST", "path": "/users", "status": 201, "duration_ms": 277}
 [background] welcome email to ravi started
 [background] welcome email sent to ravi
-POST /documents/reindex -> 202 in 43 ms
+{"request_id": "...", "user_id": "arun", "tenant_id": 1, "method": "POST", "path": "/documents/reindex", "status": 202, "duration_ms": 43}
 [celery] reindex tenant=1 started
 [celery] reindex tenant=1 finished (12 s)
 ```
@@ -124,6 +124,23 @@ When to choose which:
 - BackgroundTasks: small, quick jobs (an email, a log entry) that run in the same API process; lost if the server stops.
 - Celery: heavy or long jobs that need their own worker, retries, a queue that survives restarts, or more machines.
 - Celery beat: jobs that must run on a schedule, like the nightly reindex.
+
+## Logging and Health Check
+
+Every request is logged as one JSON line and gets an `X-Request-ID` header (a new id, or the one
+the client sent), so one request can be followed through the logs:
+
+```
+{"request_id": "711812bc", "user_id": "arun", "tenant_id": 1, "method": "POST", "path": "/chat", "status": 200, "duration_ms": 33}
+```
+
+`GET /health` runs `SELECT 1` on the database and checks the LLM. The LLM in `llm.py` is a mock;
+its check result is cached for 60 s so health checks do not call the LLM every time.
+
+```
+GET /health -> {"status":"ok","db":"ok","llm":"ok"}            (200)
+GET /health -> {"status":"down","db":"down","llm":"ok"}        (503, database stopped)
+```
 
 ## API
 

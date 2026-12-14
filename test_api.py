@@ -1,10 +1,12 @@
 import inspect
+import json
 
 import pytest
 from fastapi.testclient import TestClient
 
 import api
 import database
+import llm
 import tasks
 from api import app
 from auth import create_access_token
@@ -116,3 +118,40 @@ def test_reindex_task_only_sees_its_tenant(monkeypatch):
     monkeypatch.setattr(tasks.time, "sleep", lambda seconds: None)
     assert tasks.reindex_tenant(1) == 2
     assert tasks.reindex_tenant(2) == 2
+
+
+def test_request_id_header_and_json_log(caplog):
+    caplog.set_level("INFO", logger="week7")
+    response = client.get("/me", headers=headers("arun"))
+    request_id = response.headers["X-Request-ID"]
+    line = json.loads(caplog.records[-1].getMessage())
+    assert line["request_id"] == request_id
+    assert line["user_id"] == "arun"
+    assert line["tenant_id"] == 1
+    assert line["path"] == "/me"
+    assert line["status"] == 200
+    assert client.get("/health", headers={"X-Request-ID": "abc123"}).headers["X-Request-ID"] == "abc123"
+
+
+def test_health_ok():
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "db": "ok", "llm": "ok"}
+
+
+def test_health_503_when_db_is_down(monkeypatch):
+    def broken_connect():
+        raise OSError("database is down")
+
+    monkeypatch.setattr(database, "connect", broken_connect)
+    response = client.get("/health")
+    assert response.status_code == 503
+    assert response.json() == {"status": "down", "db": "down", "llm": "ok"}
+
+
+def test_health_503_when_llm_is_down(monkeypatch):
+    monkeypatch.setattr(llm, "last_status", "down")
+    monkeypatch.setattr(llm, "last_check", llm.time.time())
+    response = client.get("/health")
+    assert response.status_code == 503
+    assert response.json()["llm"] == "down"
