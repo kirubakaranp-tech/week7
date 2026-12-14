@@ -2,7 +2,8 @@ from fastapi import Depends, FastAPI, HTTPException
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pydantic import BaseModel
 
-from auth import create_access_token, decode_token, get_user, verify_password
+import database
+from auth import create_access_token, decode_token, verify_password
 
 app = FastAPI(title="Week 7 Auth API")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="login")
@@ -14,10 +15,10 @@ class ChatRequest(BaseModel):
 
 @app.post("/login")
 def login(form: OAuth2PasswordRequestForm = Depends()):
-    user = get_user(form.username)
+    user = database.get_user(form.username)
     if user is None or not verify_password(form.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="Wrong username or password")
-    token = create_access_token({"sub": user["username"], "role": user["role"]})
+    token = create_access_token({"sub": user["username"], "role": user["role"], "tenant_id": user["tenant_id"]})
     return {"access_token": token, "token_type": "bearer"}
 
 
@@ -26,19 +27,38 @@ def get_current_user(token: str = Depends(oauth2_scheme)):
         payload = decode_token(token)
     except ValueError as error:
         raise HTTPException(status_code=401, detail=str(error)[4:], headers={"WWW-Authenticate": "Bearer"})
-    user = get_user(payload.get("sub"))
-    if user is None:
-        raise HTTPException(status_code=401, detail="User not found", headers={"WWW-Authenticate": "Bearer"})
-    return user
+    user = database.get_user(payload.get("sub"))
+    if user is None or user["tenant_id"] != payload.get("tenant_id"):
+        raise HTTPException(status_code=401, detail="Invalid token", headers={"WWW-Authenticate": "Bearer"})
+    return {"username": user["username"], "role": user["role"], "tenant_id": payload["tenant_id"]}
 
 
 @app.get("/me")
 def me(user: dict = Depends(get_current_user)):
-    return {"username": user["username"]}
+    return {"username": user["username"], "tenant_id": user["tenant_id"]}
+
+
+@app.get("/documents")
+def documents(user: dict = Depends(get_current_user)):
+    return database.list_documents(user["tenant_id"])
+
+
+@app.get("/documents/{document_id}")
+def document(document_id: int, user: dict = Depends(get_current_user)):
+    found = database.get_document(user["tenant_id"], document_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return found
 
 
 @app.post("/chat")
 def chat(request: ChatRequest, user: dict = Depends(get_current_user)):
     if user["role"] != "user":
         raise HTTPException(status_code=403, detail="Your role cannot use the chat")
+    database.save_chat(user["tenant_id"], user["username"], request.message)
     return {"reply": f"Hi {user['username']}, you said: {request.message}"}
+
+
+@app.get("/chats")
+def chats(user: dict = Depends(get_current_user)):
+    return database.list_chats(user["tenant_id"])

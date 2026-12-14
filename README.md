@@ -16,8 +16,23 @@ pip install -r requirements.txt
 python auth.py
 ```
 
-It saves 2 users (arun, priya) with bcrypt hashed passwords in `users.db`, creates a 30 minute token,
-prints the decoded payload and shows that an expired token and a tampered token give 401.
+It hashes and checks a password, creates a 30 minute token, prints the decoded payload and shows that an expired token and a tampered token give 401.
+
+## Tenants
+
+```
+python database.py
+```
+
+It creates 2 tenants with 2 users each and different documents in `users.db`. The `tenant_id` is put in the
+token, and every query for documents and chats filters by it.
+
+| User | Password | Role | Tenant |
+|---|---|---|---|
+| arun | arun@123 | user | A (1) |
+| priya | priya@123 | viewer | A (1) |
+| kavin | kavin@123 | user | B (2) |
+| meena | meena@123 | viewer | B (2) |
 
 ## API
 
@@ -25,11 +40,8 @@ prints the decoded payload and shows that an expired token and a tampered token 
 uvicorn api:app --reload
 ```
 
-Open http://127.0.0.1:8000/docs, click **Authorize**, log in as `arun` / `arun@123` and try `GET /me` and `POST /chat`.
+Open http://127.0.0.1:8000/docs, click **Authorize** and log in. Endpoints: `POST /login`, `GET /me`,
+`GET /documents`, `GET /documents/{id}`, `POST /chat` (role user only, else 403), `GET /chats`.
+No token or a bad token gives 401. A document of another tenant gives 404.
 
-| User | Password | Role | /chat |
-|---|---|---|---|
-| arun | arun@123 | user | 200 |
-| priya | priya@123 | viewer | 403 |
-
-No token or a bad token gives 401. Tests: `python -m pytest`
+Tests: `python -m pytest`

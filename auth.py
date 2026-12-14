@@ -1,5 +1,4 @@
 import os
-import sqlite3
 from datetime import datetime, timedelta, timezone
 
 from dotenv import load_dotenv
@@ -9,7 +8,6 @@ from passlib.context import CryptContext
 load_dotenv()
 SECRET_KEY = os.getenv("SECRET_KEY")
 ALGORITHM = os.getenv("ALGORITHM", "HS256")
-DB_FILE = "users.db"
 password_context = CryptContext(schemes=["bcrypt"])
 
 
@@ -36,34 +34,11 @@ def decode_token(token):
         raise ValueError("401 Invalid token")
 
 
-def create_users():
-    connection = sqlite3.connect(DB_FILE)
-    connection.execute("DROP TABLE IF EXISTS users")
-    connection.execute("CREATE TABLE users (username TEXT PRIMARY KEY, password_hash TEXT, role TEXT)")
-    for username, password, role in [("arun", "arun@123", "user"), ("priya", "priya@123", "viewer")]:
-        connection.execute("INSERT INTO users VALUES (?, ?, ?)", (username, hash_password(password), role))
-    connection.commit()
-    users = connection.execute("SELECT username, password_hash FROM users").fetchall()
-    connection.close()
-    return users
-
-
-def get_user(username):
-    connection = sqlite3.connect(DB_FILE)
-    sql = "SELECT username, password_hash, role FROM users WHERE username = ?"
-    row = connection.execute(sql, (username,)).fetchone()
-    connection.close()
-    if row is None:
-        return None
-    return {"username": row[0], "password_hash": row[1], "role": row[2]}
-
-
 def main():
-    users = dict(create_users())
-    for username in users:
-        print(f"User {username} saved with hash {users[username][:20]}...")
-    print("Password check arun@123:", verify_password("arun@123", users["arun"]))
-    print("Password check wrong:", verify_password("wrong", users["arun"]))
+    hashed = hash_password("arun@123")
+    print("Password hash:", hashed[:20] + "...")
+    print("Password check arun@123:", verify_password("arun@123", hashed))
+    print("Password check wrong:", verify_password("wrong", hashed))
 
     token = create_access_token({"sub": "arun"})
     print("\nToken created (30 min)")
