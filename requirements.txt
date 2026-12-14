@@ -10,3 +10,5 @@ httpx
 psycopg[binary]
 sqlalchemy[asyncio]
 asyncpg
+celery
+pywin32; sys_platform == "win32"

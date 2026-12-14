@@ -48,6 +48,12 @@ def get_user(username):
         return connection.execute("SELECT * FROM users WHERE username = %s", (username,)).fetchone()
 
 
+def add_user(username, password, role, tenant_id):
+    with connect() as connection:
+        values = (username, hash_password(password), role, tenant_id)
+        connection.execute("INSERT INTO users VALUES (%s, %s, %s, %s)", values)
+
+
 def save_chat(connection, tenant_id, username, message):
     sql = "INSERT INTO chats (tenant_id, username, message) VALUES (%s, %s, %s)"
     connection.execute(sql, (tenant_id, username, message))

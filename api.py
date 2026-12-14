@@ -1,7 +1,8 @@
 import asyncio
+import logging
 import time
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -9,13 +10,37 @@ from sqlalchemy import select
 import database
 from async_db import Document, SessionLocal, set_tenant
 from auth import create_access_token, decode_token, verify_password
+from tasks import reindex_tenant
 
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+log = logging.getLogger("week7")
 app = FastAPI(title="Week 7 Auth API")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="login")
 
 
 class ChatRequest(BaseModel):
     message: str
+
+
+class NewUser(BaseModel):
+    username: str
+    password: str
+    role: str = "viewer"
+
+
+@app.middleware("http")
+async def log_time(request, call_next):
+    start = time.perf_counter()
+    response = await call_next(request)
+    milliseconds = (time.perf_counter() - start) * 1000
+    log.info(f"{request.method} {request.url.path} -> {response.status_code} in {milliseconds:.0f} ms")
+    return response
+
+
+def send_welcome_email(username):
+    log.info(f"[background] welcome email to {username} started")
+    time.sleep(2)
+    log.info(f"[background] welcome email sent to {username}")
 
 
 @app.post("/login")
@@ -69,6 +94,23 @@ async def document(document_id: int, user: dict = Depends(get_current_user), ses
     if found is None:
         raise HTTPException(status_code=404, detail="Document not found")
     return {"id": found.id, "title": found.title, "content": found.content}
+
+
+@app.post("/users", status_code=201)
+def create_user(new_user: NewUser, tasks: BackgroundTasks, user: dict = Depends(get_current_user)):
+    if new_user.role not in ["user", "viewer"]:
+        raise HTTPException(status_code=400, detail="Role must be user or viewer")
+    if database.get_user(new_user.username):
+        raise HTTPException(status_code=409, detail="Username already exists")
+    database.add_user(new_user.username, new_user.password, new_user.role, user["tenant_id"])
+    tasks.add_task(send_welcome_email, new_user.username)
+    return {"username": new_user.username, "tenant_id": user["tenant_id"]}
+
+
+@app.post("/documents/reindex", status_code=202)
+def reindex(user: dict = Depends(get_current_user)):
+    job = reindex_tenant.delay(user["tenant_id"])
+    return {"job_id": job.id, "tenant_id": user["tenant_id"]}
 
 
 @app.post("/chat")

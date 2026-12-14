@@ -87,6 +87,44 @@ Fix: `call_blocking()` in `benchmark.py` used `httpx.get` (blocking, same as `re
 `async def`, so 10 calls ran one by one (2.1 s). `call_fixed()` uses `await client.get(...)` and
 the 10 calls run together (0.3 s).
 
+## Background Jobs
+
+Run each in its own terminal (activate `.venv` in each):
+
+```
+uvicorn api:app
+celery -A tasks worker --pool=solo --loglevel=info
+celery -A tasks beat --loglevel=info
+```
+
+- `POST /users` adds a user to your tenant and returns 201 at once. The mock welcome email
+  (2 s) runs after the response with `BackgroundTasks`.
+- `POST /documents/reindex` returns 202 and sends `reindex_tenant` to Celery. The worker
+  reindexes every document of the tenant (3 s each).
+- Celery beat runs `nightly_reindex` every night at 2:00 AM (Asia/Kolkata), which queues a
+  reindex for all tenants. To run it now: `celery -A tasks call tasks.nightly_reindex`
+- Celery uses a folder (`celery_data`) as its queue, so no Redis is needed. For Redis set
+  `CELERY_BROKER_URL=redis://localhost:6379/0`.
+
+Logs from my run:
+
+```
+POST /users -> 201 in 277 ms
+[background] welcome email to ravi started
+[background] welcome email sent to ravi
+POST /documents/reindex -> 202 in 43 ms
+[celery] reindex tenant=1 started
+[celery] reindex tenant=1 finished (12 s)
+```
+
+`POST /users` takes about 270 ms because bcrypt hashing the password is slow on purpose.
+The email adds nothing to it.
+
+When to choose which:
+- BackgroundTasks: small, quick jobs (an email, a log entry) that run in the same API process; lost if the server stops.
+- Celery: heavy or long jobs that need their own worker, retries, a queue that survives restarts, or more machines.
+- Celery beat: jobs that must run on a schedule, like the nightly reindex.
+
 ## API
 
 ```

@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 import api
 import database
+import tasks
 from api import app
 from auth import create_access_token
 
@@ -81,3 +82,37 @@ def test_rls_hides_other_tenants_even_without_a_filter():
 def test_documents_endpoints_are_async():
     assert inspect.iscoroutinefunction(api.documents)
     assert inspect.iscoroutinefunction(api.document)
+
+
+def test_create_user_sends_welcome_email_in_background(monkeypatch):
+    sent = []
+    monkeypatch.setattr(api, "send_welcome_email", sent.append)
+    response = client.post("/users", json={"username": "ravi", "password": "ravi@123"}, headers=headers("arun"))
+    assert response.status_code == 201
+    assert response.json() == {"username": "ravi", "tenant_id": 1}
+    assert sent == ["ravi"]
+    assert login("ravi", "ravi@123").status_code == 200
+    assert client.post("/users", json={"username": "ravi", "password": "x"}, headers=headers("arun")).status_code == 409
+
+
+class FakeJob:
+    id = "job-1"
+
+
+def test_reindex_endpoint_queues_celery_job(monkeypatch):
+    queued = []
+
+    def fake_delay(tenant_id):
+        queued.append(tenant_id)
+        return FakeJob()
+
+    monkeypatch.setattr(api.reindex_tenant, "delay", fake_delay)
+    response = client.post("/documents/reindex", headers=headers("kavin"))
+    assert response.status_code == 202
+    assert queued == [2]
+
+
+def test_reindex_task_only_sees_its_tenant(monkeypatch):
+    monkeypatch.setattr(tasks.time, "sleep", lambda seconds: None)
+    assert tasks.reindex_tenant(1) == 2
+    assert tasks.reindex_tenant(2) == 2

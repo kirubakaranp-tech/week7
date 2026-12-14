@@ -2,3 +2,5 @@
 .venv/
 __pycache__/
 users.db
+celery_data/
+celerybeat-schedule*
