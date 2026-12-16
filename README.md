@@ -142,6 +142,27 @@ GET /health -> {"status":"ok","db":"ok","llm":"ok"}            (200)
 GET /health -> {"status":"down","db":"down","llm":"ok"}        (503, database stopped)
 ```
 
+## Docker
+
+```
+docker build -t rag-api:2.0 .
+docker run -p 8000:8000 --env-file .env -e DATABASE_URL=postgresql://app_user:app_password@host.docker.internal:5432/week7 -e ASYNC_DATABASE_URL=postgresql+asyncpg://app_user:app_password@host.docker.internal:5432/week7 rag-api:2.0
+```
+
+Then open http://localhost:8000/health. Inside the container `localhost` is the container itself, so
+the database address is `host.docker.internal` (your PC).
+
+The Dockerfile has two stages. The `builder` stage installs the packages into `/opt/venv`. The final
+stage starts again from a clean `python:3.11-slim` and copies only `/opt/venv` and the code, so pip
+files and anything else used during the install are left behind. The app runs as `appuser`, not root.
+
+Secrets are never in the image: `.env` is in `.dockerignore`, so `COPY . .` skips it, and the values are
+given only when the container starts (`--env-file`, `-e`). `docker history` shows no secret.
+
+Why `requirements.txt` is copied first: each Dockerfile line is a cached layer. Docker reuses a layer
+until something it depends on changes. When only the code changes, the `pip install` layer is reused and
+the build takes seconds. If we copied all the code first, every code change would install all packages again.
+
 ## API
 
 ```
