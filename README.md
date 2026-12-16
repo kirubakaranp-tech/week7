@@ -163,6 +163,27 @@ Why `requirements.txt` is copied first: each Dockerfile line is a cached layer. 
 until something it depends on changes. When only the code changes, the `pip install` layer is reused and
 the build takes seconds. If we copied all the code first, every code change would install all packages again.
 
+## Docker Compose
+
+Add `POSTGRES_PASSWORD` and `APP_DB_PASSWORD` to `.env` (see `.env.example`), then:
+
+```
+docker compose up -d --build
+docker compose exec api python database.py
+docker compose ps
+```
+
+`docker-compose.yml` starts 4 services on one network (`backend`):
+
+- `api`: this app, starts only when `db` is healthy, has its own healthcheck on `/health`
+- `db`: PostgreSQL 16, runs `setup.sql` on the first start, healthcheck with `pg_isready`
+- `redis`: the Celery broker
+- `qdrant`: vector database on port 6333
+
+Postgres and Qdrant data are kept in the named volumes `postgres_data` and `qdrant_data`, so they survive
+`docker compose down`. Inside the network the services find each other by name (`db`, `redis`).
+All secrets come from `.env` at start time; none are in the image or in `docker-compose.yml`.
+
 ## API
 
 ```
