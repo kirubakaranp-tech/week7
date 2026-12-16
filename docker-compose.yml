@@ -1,6 +1,7 @@
 services:
   api:
     build: .
+    image: rag-api:latest
     ports:
       - "8000:8000"
     env_file: .env
@@ -20,6 +21,22 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - backend
+
+  worker:
+    build: .
+    image: rag-api:latest
+    command: celery -A tasks worker --loglevel=info
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://app_user:${APP_DB_PASSWORD}@db:5432/week7
+      CELERY_BROKER_URL: redis://redis:6379/0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
     networks:
       - backend
 
